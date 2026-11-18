@@ -34,6 +34,14 @@
             "./assets/sounds/mixkit-uplifting-flute-notification-2317.wav"
           ]
         }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": true
+        }
       ]
     ],
     "extra": {

@@ -29,14 +29,15 @@ import {
   scheduleBurst,
   stopRinging,
 } from './src/alarm';
+import { isKeepAliveRunning, startAlarmSound, startKeepAlive, stopAlarmSound, stopKeepAlive } from './src/sound';
 import { colors, radius, softShadow } from './src/theme';
 
-// アプリを開いたまま鳴った場合もバナー＋音を出す
+// アプリが前面にいるときはアプリ自身が音を鳴らすので、通知の音とバナーは出さない
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
-    shouldShowBanner: true,
+    shouldShowBanner: false,
     shouldShowList: true,
-    shouldPlaySound: true,
+    shouldPlaySound: false,
     shouldSetBadge: false,
   }),
 });
@@ -143,6 +144,19 @@ export default function App() {
   alarmRef.current = alarm;
   // 直前の許可状態。再予約が必要な「オフ→オン」の変化を見るために持つ
   const grantedRef = useRef(true);
+  // アプリ自身がアラーム音を鳴らしている間は true。通知の約2分を過ぎても止めるまで鳴らし続ける
+  const ringingRef = useRef(false);
+
+  /** 鳴らす時刻になっていたらアプリ自身の音で鳴らし始める。裏にいる間も無音再生の状態通知から呼ばれる */
+  const checkRing = useCallback(() => {
+    const a = alarmRef.current;
+    if (ringingRef.current || !a || getPhase(a) !== 'ringing') return;
+    ringingRef.current = true;
+    setPhase('ringing');
+    void startAlarmSound();
+    // アプリで鳴らせたので、残りの通知は取り消して音が二重になるのを避ける
+    void Notifications.cancelAllScheduledNotificationsAsync();
+  }, []);
 
   const refreshPermission = useCallback(async () => {
     const status = await getPermissionStatus();
@@ -193,6 +207,10 @@ export default function App() {
 
   // 状態遷移の一元処理。expired（鳴り終わって放置）はここで畳む
   const reconcile = useCallback(async (a: Alarm | null) => {
+    if (ringingRef.current) {
+      setPhase('ringing');
+      return;
+    }
     const p = getPhase(a);
     if (p === 'expired' && a) {
       if (a.repeatDaily) {
@@ -237,21 +255,35 @@ export default function App() {
       if (state === 'active') {
         void reconcile(alarmRef.current);
         void refreshPermission();
+        // 電話などで無音再生が止まったままなら、前面に戻ったところで再開する
+        if (alarmRef.current && !isKeepAliveRunning()) {
+          void startKeepAlive(checkRing);
+        }
       }
     });
     return () => sub.remove();
-  }, [reconcile, refreshPermission]);
+  }, [reconcile, refreshPermission, checkRing]);
+
+  // アラームがある間は無音を流し続けてアプリを裏で生かしておく
+  useEffect(() => {
+    if (alarm) {
+      void startKeepAlive(checkRing);
+    } else {
+      stopKeepAlive();
+    }
+  }, [alarm, checkRing]);
 
   // 毎秒tick：armed→ringingへの遷移とカウントダウン表示のため
   useEffect(() => {
     const id = setInterval(() => {
       const current = new Date();
       setNow(current);
-      const p = getPhase(alarmRef.current, current);
+      checkRing();
+      const p = ringingRef.current ? 'ringing' : getPhase(alarmRef.current, current);
       setPhase((prev) => (prev === p ? prev : p));
     }, 1000);
     return () => clearInterval(id);
-  }, []);
+  }, [checkRing]);
 
   const handleSet = async () => {
     // 許可されなくてもセットは通す。通知はアプリを閉じている間の補助でしかない
@@ -289,6 +321,8 @@ export default function App() {
   };
 
   const handleStop = async () => {
+    stopAlarmSound();
+    ringingRef.current = false;
     await stopRinging();
     const a = alarmRef.current;
     if (a && a.repeatDaily) {
