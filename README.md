@@ -21,8 +21,8 @@ Expo (React Native) で作った目覚ましアラームアプリ。ローカル
 
 - Node.js（LTS推奨）
 - スマホ実機の [Expo Go](https://expo.dev/go) アプリ
-  - 本プロジェクトは **Expo SDK 54** を使用（`package.json` の `expo: ^54.0.0`）
-  - Expo Go は **SDK バージョンが一致している必要がある**。手元の Expo Go が `54.0.2` であれば SDK 54 系なので対応OK
+  - 本プロジェクトは **Expo SDK 57** を使用（`package.json` の `expo: ~57.0.33`）
+  - Expo Go は **SDK バージョンが一致している必要がある**。手元の Expo Go が 57 系であれば対応OK
   - Expo Go のバージョンが古い/新しい場合はストアで最新版に更新してから使う
 
 ## セットアップ

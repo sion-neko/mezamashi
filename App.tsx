@@ -417,7 +417,7 @@ const styles = StyleSheet.create({
 
   // --- 夜空 ---
   backdrop: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
   },
   moon: {
     position: 'absolute',
