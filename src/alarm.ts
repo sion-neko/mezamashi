@@ -7,6 +7,8 @@ export const BURST_COUNT = 60;
 // 音源長(3.99秒)より短いため、通知音は2重に重なる。畳みかけて鳴らすための意図的な設定
 export const BURST_INTERVAL_MS = 2000;
 export const BURST_DURATION_MS = BURST_COUNT * BURST_INTERVAL_MS;
+/** 鳴動を止めるのに押し続ける時間。押している間は音が止まり、離すとまた鳴る */
+export const HOLD_TO_STOP_MS = 60_000;
 
 const STORAGE_KEY = 'alarm';
 const SILENT_NOTICE_KEY = 'silentNoticeHidden';

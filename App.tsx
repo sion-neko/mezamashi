@@ -29,8 +29,17 @@ import {
   scheduleBurst,
   stopRinging,
 } from './src/alarm';
-import { isKeepAliveRunning, startAlarmSound, startKeepAlive, stopAlarmSound, stopKeepAlive } from './src/sound';
-import { colors, radius, softShadow } from './src/theme';
+import { useKeepAwake } from 'expo-keep-awake';
+import {
+  isKeepAliveRunning,
+  resumeAlarmSound,
+  startAlarmSound,
+  startKeepAlive,
+  stopAlarmSound,
+  stopKeepAlive,
+} from './src/sound';
+import { HoldToStop } from './src/HoldToStop';
+import { colors, radius } from './src/theme';
 
 // アプリが前面にいるときはアプリ自身が音を鳴らすので、通知の音とバナーは出さない
 Notifications.setNotificationHandler({
@@ -111,6 +120,23 @@ function SunMark() {
       <Animated.View style={[styles.sunHalo, { transform: [{ scale: haloScale }] }]} />
       <Animated.View style={[styles.sunRing, { transform: [{ scale }] }]} />
       <View style={styles.sunCore} />
+    </View>
+  );
+}
+
+/**
+ * 鳴動画面。ストップは60秒の長押しで、押している間だけ音が止まる。
+ * 長押しの途中で自動ロックがかかると指が離れた扱いになるので、この画面の間は画面を消さない。
+ */
+function RingingScreen({ alarm, onStop }: { alarm: Alarm | null; onStop: () => void }) {
+  useKeepAwake();
+  return (
+    <View style={[styles.screen, styles.ringingScreen]}>
+      <StatusBar style="dark" />
+      <SunMark />
+      <Text style={styles.ringingLabel}>おはよう</Text>
+      <Text style={styles.ringingTime}>{alarm ? formatTime(alarm.hour, alarm.minute) : ''}</Text>
+      <HoldToStop onHoldStart={stopAlarmSound} onHoldCancel={resumeAlarmSound} onComplete={onStop} />
     </View>
   );
 }
@@ -344,22 +370,7 @@ export default function App() {
   }
 
   if (phase === 'ringing') {
-    return (
-      <View style={[styles.screen, styles.ringingScreen]}>
-        <StatusBar style="dark" />
-        <SunMark />
-        <Text style={styles.ringingLabel}>おはよう</Text>
-        <Text style={styles.ringingTime}>
-          {alarm ? formatTime(alarm.hour, alarm.minute) : ''}
-        </Text>
-        <Pressable
-          style={({ pressed }) => [styles.stopButton, pressed && styles.pressed]}
-          onPress={handleStop}
-        >
-          <Text style={styles.stopButtonText}>ストップ</Text>
-        </Pressable>
-      </View>
-    );
+    return <RingingScreen alarm={alarm} onStop={() => void handleStop()} />;
   }
 
   if (phase === 'armed' && alarm) {
@@ -653,20 +664,5 @@ const styles = StyleSheet.create({
     fontWeight: '300',
     letterSpacing: 2,
     fontVariant: ['tabular-nums'],
-  },
-  stopButton: {
-    backgroundColor: colors.paper,
-    paddingVertical: 20,
-    paddingHorizontal: 72,
-    borderRadius: radius.pill,
-    ...softShadow,
-    shadowColor: '#8A4A18',
-    shadowOpacity: 0.25,
-  },
-  stopButtonText: {
-    color: colors.sunriseDeep,
-    fontSize: 22,
-    fontWeight: '800',
-    letterSpacing: 3,
   },
 });

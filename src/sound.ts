@@ -67,3 +67,8 @@ export async function startAlarmSound(): Promise<void> {
 export function stopAlarmSound(): void {
   alarm?.pause();
 }
+
+/** 長押しの途中で指が離れたとき、止めていたアラーム音をまた鳴らす */
+export function resumeAlarmSound(): void {
+  if (alarm && !alarm.playing) alarm.play();
+}

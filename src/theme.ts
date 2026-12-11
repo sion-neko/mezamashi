@@ -32,6 +32,8 @@ export const colors = {
   sunriseDeep: '#C4622A',
   /** 「止める」ボタンの面 */
   paper: '#FFFCF5',
+  /** 長押し中に「止める」ボタンを満たしていく色（文字色との比 3.2:1、太字22pxなので大きな文字の基準内） */
+  holdFill: '#FDDDB5',
 } as const;
 
 export const radius = {
