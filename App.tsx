@@ -125,7 +125,7 @@ function SunMark() {
 }
 
 /**
- * 鳴動画面。ストップは60秒の長押しで、押している間だけ音が止まる。
+ * 鳴動画面。ストップは長押し（HOLD_TO_STOP_MS）で、押している間だけ音が止まる。
  * 長押しの途中で自動ロックがかかると指が離れた扱いになるので、この画面の間は画面を消さない。
  */
 function RingingScreen({ alarm, onStop }: { alarm: Alarm | null; onStop: () => void }) {

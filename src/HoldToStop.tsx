@@ -79,7 +79,7 @@ export function HoldToStop({ onHoldStart, onHoldCancel, onComplete }: Props) {
           style={({ pressed }) => [styles.button, pressed && styles.pressed]}
           onPressIn={handlePressIn}
           onPressOut={handlePressOut}
-          // 60秒の間に指が少しずれても押しっぱなしとして扱う
+          // 押し続けている間に指が少しずれても押しっぱなしとして扱う
           pressRetentionOffset={{ top: 160, bottom: 160, left: 160, right: 160 }}
           hitSlop={16}
           accessibilityRole="button"
