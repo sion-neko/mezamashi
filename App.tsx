@@ -29,14 +29,25 @@ import {
   scheduleBurst,
   stopRinging,
 } from './src/alarm';
-import { colors, radius, softShadow } from './src/theme';
+import { useKeepAwake } from 'expo-keep-awake';
+import {
+  isKeepAliveRunning,
+  resumeAlarmSound,
+  startAlarmSound,
+  startKeepAlive,
+  stopAlarmSound,
+  stopKeepAlive,
+} from './src/sound';
+import { HoldToStop } from './src/HoldToStop';
+import { WakeScreen } from './src/WakeScreen';
+import { colors, radius } from './src/theme';
 
-// アプリを開いたまま鳴った場合もバナー＋音を出す
+// アプリが前面にいるときはアプリ自身が音を鳴らすので、通知の音とバナーは出さない
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
-    shouldShowBanner: true,
+    shouldShowBanner: false,
     shouldShowList: true,
-    shouldPlaySound: true,
+    shouldPlaySound: false,
     shouldSetBadge: false,
   }),
 });
@@ -115,6 +126,23 @@ function SunMark() {
 }
 
 /**
+ * 鳴動画面。ストップは長押し（HOLD_TO_STOP_MS）で、押している間だけ音が止まる。
+ * 長押しの途中で自動ロックがかかると指が離れた扱いになるので、この画面の間は画面を消さない。
+ */
+function RingingScreen({ alarm, onStop }: { alarm: Alarm | null; onStop: () => void }) {
+  useKeepAwake();
+  return (
+    <View style={[styles.screen, styles.ringingScreen]}>
+      <StatusBar style="dark" />
+      <SunMark />
+      <Text style={styles.ringingLabel}>おはよう</Text>
+      <Text style={styles.ringingTime}>{alarm ? formatTime(alarm.hour, alarm.minute) : ''}</Text>
+      <HoldToStop onHoldStart={stopAlarmSound} onHoldCancel={resumeAlarmSound} onComplete={onStop} />
+    </View>
+  );
+}
+
+/**
  * 通知が許可されていないときだけ出す案内。通知は必須ではないので、
  * 「使えない」ではなく「アプリを開いている間だけ鳴る」ことを伝える。
  */
@@ -139,10 +167,25 @@ export default function App() {
   const [now, setNow] = useState(new Date());
   // 判定前は警告を出さない（起動直後に一瞬だけ出るのを避ける）
   const [notifyGranted, setNotifyGranted] = useState(true);
+  // 止めきった時刻。入っている間は起きたあとの画面を出す
+  const [wokeAt, setWokeAt] = useState<Date | null>(null);
   const alarmRef = useRef<Alarm | null>(null);
   alarmRef.current = alarm;
   // 直前の許可状態。再予約が必要な「オフ→オン」の変化を見るために持つ
   const grantedRef = useRef(true);
+  // アプリ自身がアラーム音を鳴らしている間は true。通知の約2分を過ぎても止めるまで鳴らし続ける
+  const ringingRef = useRef(false);
+
+  /** 鳴らす時刻になっていたらアプリ自身の音で鳴らし始める。裏にいる間も無音再生の状態通知から呼ばれる */
+  const checkRing = useCallback(() => {
+    const a = alarmRef.current;
+    if (ringingRef.current || !a || getPhase(a) !== 'ringing') return;
+    ringingRef.current = true;
+    setPhase('ringing');
+    void startAlarmSound();
+    // アプリで鳴らせたので、残りの通知は取り消して音が二重になるのを避ける
+    void Notifications.cancelAllScheduledNotificationsAsync();
+  }, []);
 
   const refreshPermission = useCallback(async () => {
     const status = await getPermissionStatus();
@@ -193,6 +236,10 @@ export default function App() {
 
   // 状態遷移の一元処理。expired（鳴り終わって放置）はここで畳む
   const reconcile = useCallback(async (a: Alarm | null) => {
+    if (ringingRef.current) {
+      setPhase('ringing');
+      return;
+    }
     const p = getPhase(a);
     if (p === 'expired' && a) {
       if (a.repeatDaily) {
@@ -237,21 +284,35 @@ export default function App() {
       if (state === 'active') {
         void reconcile(alarmRef.current);
         void refreshPermission();
+        // 電話などで無音再生が止まったままなら、前面に戻ったところで再開する
+        if (alarmRef.current && !isKeepAliveRunning()) {
+          void startKeepAlive(checkRing);
+        }
       }
     });
     return () => sub.remove();
-  }, [reconcile, refreshPermission]);
+  }, [reconcile, refreshPermission, checkRing]);
+
+  // アラームがある間は無音を流し続けてアプリを裏で生かしておく
+  useEffect(() => {
+    if (alarm) {
+      void startKeepAlive(checkRing);
+    } else {
+      stopKeepAlive();
+    }
+  }, [alarm, checkRing]);
 
   // 毎秒tick：armed→ringingへの遷移とカウントダウン表示のため
   useEffect(() => {
     const id = setInterval(() => {
       const current = new Date();
       setNow(current);
-      const p = getPhase(alarmRef.current, current);
+      checkRing();
+      const p = ringingRef.current ? 'ringing' : getPhase(alarmRef.current, current);
       setPhase((prev) => (prev === p ? prev : p));
     }, 1000);
     return () => clearInterval(id);
-  }, []);
+  }, [checkRing]);
 
   const handleSet = async () => {
     // 許可されなくてもセットは通す。通知はアプリを閉じている間の補助でしかない
@@ -289,6 +350,9 @@ export default function App() {
   };
 
   const handleStop = async () => {
+    stopAlarmSound();
+    setWokeAt(new Date());
+    ringingRef.current = false;
     await stopRinging();
     const a = alarmRef.current;
     if (a && a.repeatDaily) {
@@ -309,23 +373,12 @@ export default function App() {
     return <View style={styles.screen} />;
   }
 
+  if (wokeAt) {
+    return <WakeScreen wokeAt={wokeAt} onClose={() => setWokeAt(null)} />;
+  }
+
   if (phase === 'ringing') {
-    return (
-      <View style={[styles.screen, styles.ringingScreen]}>
-        <StatusBar style="dark" />
-        <SunMark />
-        <Text style={styles.ringingLabel}>おはよう</Text>
-        <Text style={styles.ringingTime}>
-          {alarm ? formatTime(alarm.hour, alarm.minute) : ''}
-        </Text>
-        <Pressable
-          style={({ pressed }) => [styles.stopButton, pressed && styles.pressed]}
-          onPress={handleStop}
-        >
-          <Text style={styles.stopButtonText}>ストップ</Text>
-        </Pressable>
-      </View>
-    );
+    return <RingingScreen alarm={alarm} onStop={() => void handleStop()} />;
   }
 
   if (phase === 'armed' && alarm) {
@@ -417,7 +470,7 @@ const styles = StyleSheet.create({
 
   // --- 夜空 ---
   backdrop: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
   },
   moon: {
     position: 'absolute',
@@ -619,20 +672,5 @@ const styles = StyleSheet.create({
     fontWeight: '300',
     letterSpacing: 2,
     fontVariant: ['tabular-nums'],
-  },
-  stopButton: {
-    backgroundColor: colors.paper,
-    paddingVertical: 20,
-    paddingHorizontal: 72,
-    borderRadius: radius.pill,
-    ...softShadow,
-    shadowColor: '#8A4A18',
-    shadowOpacity: 0.25,
-  },
-  stopButtonText: {
-    color: colors.sunriseDeep,
-    fontSize: 22,
-    fontWeight: '800',
-    letterSpacing: 3,
   },
 });
