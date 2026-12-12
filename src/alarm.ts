@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { isRunningInExpoGo } from 'expo';
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 
@@ -12,7 +13,9 @@ export const HOLD_TO_STOP_MS = 10_000;
 
 const STORAGE_KEY = 'alarm';
 const SILENT_NOTICE_KEY = 'silentNoticeHidden';
-const ALARM_SOUND = 'mixkit-uplifting-flute-notification-2317.wav';
+// Expo Go は config plugin の sounds を取り込まないため、独自音を指定すると通知ごとにエラーになる。
+// Expo Go では標準の通知音にする（開発ビルド・本番では独自音）
+const ALARM_SOUND = isRunningInExpoGo() ? 'default' : 'mixkit-uplifting-flute-notification-2317.wav';
 const ANDROID_CHANNEL_ID = 'alarm';
 
 export type Alarm = {
@@ -75,7 +78,8 @@ async function ensureAndroidChannel(): Promise<void> {
   await Notifications.setNotificationChannelAsync(ANDROID_CHANNEL_ID, {
     name: '目覚ましアラーム',
     importance: Notifications.AndroidImportance.MAX,
-    sound: ALARM_SOUND,
+    // チャンネルの sound は「ファイル名」か null(無音)。標準音にしたいときは指定しない
+    ...(ALARM_SOUND === 'default' ? {} : { sound: ALARM_SOUND }),
   });
 }
 
