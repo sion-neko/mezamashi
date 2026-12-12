@@ -39,6 +39,7 @@ import {
   stopKeepAlive,
 } from './src/sound';
 import { HoldToStop } from './src/HoldToStop';
+import { WakeScreen } from './src/WakeScreen';
 import { colors, radius } from './src/theme';
 
 // アプリが前面にいるときはアプリ自身が音を鳴らすので、通知の音とバナーは出さない
@@ -166,6 +167,8 @@ export default function App() {
   const [now, setNow] = useState(new Date());
   // 判定前は警告を出さない（起動直後に一瞬だけ出るのを避ける）
   const [notifyGranted, setNotifyGranted] = useState(true);
+  // 止めきった時刻。入っている間は起きたあとの画面を出す
+  const [wokeAt, setWokeAt] = useState<Date | null>(null);
   const alarmRef = useRef<Alarm | null>(null);
   alarmRef.current = alarm;
   // 直前の許可状態。再予約が必要な「オフ→オン」の変化を見るために持つ
@@ -348,6 +351,7 @@ export default function App() {
 
   const handleStop = async () => {
     stopAlarmSound();
+    setWokeAt(new Date());
     ringingRef.current = false;
     await stopRinging();
     const a = alarmRef.current;
@@ -367,6 +371,10 @@ export default function App() {
 
   if (!loaded) {
     return <View style={styles.screen} />;
+  }
+
+  if (wokeAt) {
+    return <WakeScreen wokeAt={wokeAt} onClose={() => setWokeAt(null)} />;
   }
 
   if (phase === 'ringing') {

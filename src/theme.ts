@@ -34,6 +34,13 @@ export const colors = {
   paper: '#FFFCF5',
   /** 長押し中に「止める」ボタンを満たしていく色（文字色との比 3.2:1、太字22pxなので大きな文字の基準内） */
   holdFill: '#FDDDB5',
+
+  /** 止めたあとの朝の空。朝日のオレンジから明けていく先の色 */
+  morningSky: '#CDE7F6',
+  /** 朝の空に載せる文字色（夜空の紺を使い、夜→朝の画面をつなぐ） */
+  morningInk: '#1E2547',
+  /** 朝の空に載せる補助テキスト（朝の空の上で 5.0:1） */
+  morningSub: '#4F5A80',
 } as const;
 
 export const radius = {
