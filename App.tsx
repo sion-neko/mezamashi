@@ -169,6 +169,23 @@ export default function App() {
   const [notifyGranted, setNotifyGranted] = useState(true);
   // 止めきった時刻。入っている間は起きたあとの画面を出す
   const [wokeAt, setWokeAt] = useState<Date | null>(null);
+  // 起きたあとの画面を閉じた直後だけ、夜空色の幕を薄れさせて次の画面を見せる。
+  // 時刻ピッカーなどのネイティブ部品が遅れて出るぶんのちらつきを隠す
+  const curtain = useRef(new Animated.Value(0)).current;
+  const [curtainOn, setCurtainOn] = useState(false);
+
+  const closeWakeScreen = useCallback(() => {
+    curtain.setValue(1);
+    setCurtainOn(true);
+    setWokeAt(null);
+    Animated.timing(curtain, {
+      toValue: 0,
+      duration: 400,
+      delay: 80,
+      easing: Easing.out(Easing.quad),
+      useNativeDriver: true,
+    }).start(() => setCurtainOn(false));
+  }, [curtain]);
   const alarmRef = useRef<Alarm | null>(null);
   alarmRef.current = alarm;
   // 直前の許可状態。再予約が必要な「オフ→オン」の変化を見るために持つ
@@ -374,7 +391,7 @@ export default function App() {
   }
 
   if (wokeAt) {
-    return <WakeScreen wokeAt={wokeAt} onClose={() => setWokeAt(null)} />;
+    return <WakeScreen wokeAt={wokeAt} onClose={closeWakeScreen} />;
   }
 
   if (phase === 'ringing') {
@@ -407,6 +424,9 @@ export default function App() {
         >
           <Text style={styles.disarmButtonText}>解除</Text>
         </Pressable>
+        {curtainOn && (
+          <Animated.View style={[styles.curtain, { opacity: curtain }]} pointerEvents="none" />
+        )}
       </View>
     );
   }
@@ -448,6 +468,9 @@ export default function App() {
       >
         <Text style={styles.setButtonText}>セット</Text>
       </Pressable>
+      {curtainOn && (
+        <Animated.View style={[styles.curtain, { opacity: curtain }]} pointerEvents="none" />
+      )}
     </View>
   );
 }
@@ -462,6 +485,11 @@ const styles = StyleSheet.create({
     padding: 24,
     // 背景装飾を画面外にはみ出させずに切り取る
     overflow: 'hidden',
+  },
+  // 起きたあとの画面を閉じた直後に重ねて、だんだん薄れていく夜空色の幕
+  curtain: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: colors.night,
   },
   pressed: {
     opacity: 0.85,

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { colors, radius } from './theme';
@@ -23,6 +23,20 @@ export function WakeScreen({ wokeAt, onClose }: { wokeAt: Date; onClose: () => v
   const greet = useRef(new Animated.Value(0)).current;
   const detail = useRef(new Animated.Value(0)).current;
   const button = useRef(new Animated.Value(0)).current;
+  // 閉じるときに上から重ねる夜空色の幕。明るい朝の空から紺の画面へ一瞬で切り替わるとちらつくので、暗転させてから閉じる
+  const veil = useRef(new Animated.Value(0)).current;
+  const [closing, setClosing] = useState(false);
+
+  const handleClose = () => {
+    if (closing) return;
+    setClosing(true);
+    Animated.timing(veil, {
+      toValue: 1,
+      duration: 450,
+      easing: Easing.inOut(Easing.quad),
+      useNativeDriver: true,
+    }).start(() => onClose());
+  };
 
   useEffect(() => {
     const ease = Easing.inOut(Easing.cubic);
@@ -65,7 +79,7 @@ export function WakeScreen({ wokeAt, onClose }: { wokeAt: Date; onClose: () => v
 
   return (
     <Animated.View style={[styles.screen, { backgroundColor }]}>
-      <StatusBar style="dark" />
+      <StatusBar style={closing ? 'light' : 'dark'} animated />
       <Animated.View
         style={[styles.sunWrap, { transform: [{ translateY: sunTranslate }, { scale: sunScale }] }]}
         pointerEvents="none"
@@ -88,12 +102,15 @@ export function WakeScreen({ wokeAt, onClose }: { wokeAt: Date; onClose: () => v
       <Animated.View style={[styles.buttonWrap, { opacity: button }]}>
         <Pressable
           style={({ pressed }) => [styles.button, pressed && styles.pressed]}
-          onPress={onClose}
+          onPress={handleClose}
+          disabled={closing}
           accessibilityRole="button"
         >
           <Text style={styles.buttonText}>とじる</Text>
         </Pressable>
       </Animated.View>
+
+      <Animated.View style={[styles.veil, { opacity: veil }]} pointerEvents="none" />
     </Animated.View>
   );
 }
@@ -162,6 +179,10 @@ const styles = StyleSheet.create({
     fontSize: 15,
     letterSpacing: 1,
     fontVariant: ['tabular-nums'],
+  },
+  veil: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: colors.night,
   },
   buttonWrap: {
     position: 'absolute',
