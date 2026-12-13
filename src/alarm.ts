@@ -109,8 +109,9 @@ export async function scheduleBurst(fire: Date, hour: number, minute: number): P
   if (!granted) return;
   await ensureAndroidChannel();
   const label = formatTime(hour, minute);
-  for (let i = 0; i < BURST_COUNT; i++) {
-    await Notifications.scheduleNotificationAsync({
+  // 1件ずつ待つと60件ぶんの往復で遅くなるので、まとめて投げる（順番は日時で決まるので崩れない）
+  const jobs = Array.from({ length: BURST_COUNT }, (_, i) =>
+    Notifications.scheduleNotificationAsync({
       content: {
         title: '⏰ アラーム',
         body: label,
@@ -121,8 +122,9 @@ export async function scheduleBurst(fire: Date, hour: number, minute: number): P
         type: Notifications.SchedulableTriggerInputTypes.DATE,
         date: new Date(fire.getTime() + i * BURST_INTERVAL_MS),
       },
-    });
-  }
+    })
+  );
+  await Promise.all(jobs);
 }
 
 /** 鳴動中の停止：残りの予約を消し、通知センターからも消す */

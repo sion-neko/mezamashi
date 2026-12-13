@@ -190,6 +190,53 @@ export default function App() {
       useNativeDriver: true,
     }).start(() => setCurtainOn(false));
   }, [curtain]);
+  // セット⇔セット済みの切り替えで、夜空は動かさずに中身だけをフェードで入れ替える
+  const contentFade = useRef(new Animated.Value(1)).current;
+  const switchingRef = useRef(false);
+
+  /**
+   * 押した瞬間に中身を消し始め、裏で work（通知の予約・取り消しなど）を進める。
+   * 両方終わったら apply で画面を切り替え、新しい中身を出す。出しきったら解決する。
+   * work を待ってから消し始めると、押せたのか分からない間が空くため。
+   */
+  const switchScreen = useCallback(
+    async (work: Promise<unknown>, apply: () => void) => {
+      const fadeOut = new Promise<void>((resolve) =>
+        Animated.timing(contentFade, {
+          toValue: 0,
+          duration: 180,
+          easing: Easing.in(Easing.quad),
+          useNativeDriver: true,
+        }).start(() => resolve())
+      );
+      try {
+        await Promise.all([fadeOut, work]);
+        apply();
+      } finally {
+        // 時刻ピッカーなどのネイティブ部品が出そろうのを少し待ってから見せる。
+        // work が失敗したときは元の中身をそのまま戻す
+        await new Promise<void>((resolve) =>
+          Animated.timing(contentFade, {
+            toValue: 1,
+            duration: 280,
+            delay: 60,
+            easing: Easing.out(Easing.quad),
+            useNativeDriver: true,
+          }).start(() => resolve())
+        );
+      }
+    },
+    [contentFade]
+  );
+  const contentStyle = [
+    styles.content,
+    {
+      opacity: contentFade,
+      transform: [
+        { translateY: contentFade.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) },
+      ],
+    },
+  ];
   const alarmRef = useRef<Alarm | null>(null);
   alarmRef.current = alarm;
   // 直前の許可状態。再予約が必要な「オフ→オン」の変化を見るために持つ
@@ -336,6 +383,16 @@ export default function App() {
   }, [checkRing]);
 
   const handleSet = async () => {
+    if (switchingRef.current) return;
+    switchingRef.current = true;
+    try {
+      await setAlarmNow();
+    } finally {
+      switchingRef.current = false;
+    }
+  };
+
+  const setAlarmNow = async () => {
     // 許可されなくてもセットは通す。通知はアプリを閉じている間の補助でしかない
     await askPermissionOnce();
     const hour = pickerValue.getHours();
@@ -347,10 +404,17 @@ export default function App() {
       repeatDaily,
       nextFire: fire.toISOString(),
     };
-    await scheduleBurst(fire, hour, minute);
-    await saveAlarm(next);
-    setAlarm(next);
-    setPhase('armed');
+    await switchScreen(
+      (async () => {
+        await scheduleBurst(fire, hour, minute);
+        await saveAlarm(next);
+      })(),
+      () => {
+        setAlarm(next);
+        setPhase('armed');
+      }
+    );
+    // 注意書きは切り替えが終わってから出す（途中で出すと画面が重なって見える）
     if (!(await isSilentNoticeHidden())) {
       Alert.alert(
         'マナーモードだと音が鳴りません',
@@ -364,10 +428,22 @@ export default function App() {
   };
 
   const handleDisarm = async () => {
-    await cancelScheduled('disarm');
-    await clearAlarm();
-    setAlarm(null);
-    setPhase('idle');
+    if (switchingRef.current) return;
+    switchingRef.current = true;
+    try {
+      await switchScreen(
+        (async () => {
+          await cancelScheduled('disarm');
+          await clearAlarm();
+        })(),
+        () => {
+          setAlarm(null);
+          setPhase('idle');
+        }
+      );
+    } finally {
+      switchingRef.current = false;
+    }
   };
 
   const handleStop = async () => {
@@ -410,24 +486,26 @@ export default function App() {
       <View style={styles.screen}>
         <NightSky />
         <StatusBar style="light" />
-        {/* 読むだけの情報なので面で囲わず、夜空の上に直接置く */}
-        <View style={styles.armedBlock}>
-          <Text style={styles.armedLabel}>
-            {alarm.repeatDaily ? '毎日' : '1回だけ'}
-          </Text>
-          <Text style={styles.armedTime}>{formatTime(alarm.hour, alarm.minute)}</Text>
-          <Text style={styles.countdown}>
-            あと {remainH > 0 ? `${remainH}時間` : ''}
-            {remainM}分
-          </Text>
-        </View>
-        {!notifyGranted && <NotifyWarning onPress={() => void enableNotification()} />}
-        <Pressable
-          style={({ pressed }) => [styles.disarmButton, pressed && styles.pressed]}
-          onPress={handleDisarm}
-        >
-          <Text style={styles.disarmButtonText}>解除</Text>
-        </Pressable>
+        <Animated.View style={contentStyle}>
+          {/* 読むだけの情報なので面で囲わず、夜空の上に直接置く */}
+          <View style={styles.armedBlock}>
+            <Text style={styles.armedLabel}>
+              {alarm.repeatDaily ? '毎日' : '1回だけ'}
+            </Text>
+            <Text style={styles.armedTime}>{formatTime(alarm.hour, alarm.minute)}</Text>
+            <Text style={styles.countdown}>
+              あと {remainH > 0 ? `${remainH}時間` : ''}
+              {remainM}分
+            </Text>
+          </View>
+          {!notifyGranted && <NotifyWarning onPress={() => void enableNotification()} />}
+          <Pressable
+            style={({ pressed }) => [styles.disarmButton, pressed && styles.pressed]}
+            onPress={handleDisarm}
+          >
+            <Text style={styles.disarmButtonText}>解除</Text>
+          </Pressable>
+        </Animated.View>
         {curtainOn && (
           <Animated.View style={[styles.curtain, { opacity: curtain }]} pointerEvents="none" />
         )}
@@ -439,39 +517,41 @@ export default function App() {
     <View style={styles.screen}>
       <NightSky />
       <StatusBar style="light" />
-      <DateTimePicker
-        // ネイティブのピッカーは幅の既定値を持たず固有サイズに任せる作りなので、
-        // 幅を決めて収める
-        style={styles.picker}
-        value={pickerValue}
-        mode="time"
-        display="spinner"
-        themeVariant="dark"
-        textColor={colors.starlight}
-        accentColor={colors.honey}
-        onChange={(_, date) => {
-          if (date) setPickerValue(date);
-        }}
-      />
-      {/* 既定は1回だけ。毎日にしたいときだけ触ればいいので、2択ではなくチェック1つにする */}
-      <Pressable
-        style={({ pressed }) => [styles.repeatRow, pressed && styles.pressed]}
-        onPress={() => setRepeatDaily((v) => !v)}
-        accessibilityRole="checkbox"
-        accessibilityState={{ checked: repeatDaily }}
-      >
-        <View style={[styles.check, repeatDaily && styles.checkOn]}>
-          {repeatDaily && <Text style={styles.checkMark}>✓</Text>}
-        </View>
-        <Text style={[styles.repeatText, repeatDaily && styles.repeatTextOn]}>毎日</Text>
-      </Pressable>
-      {!notifyGranted && <NotifyWarning onPress={() => void enableNotification()} />}
-      <Pressable
-        style={({ pressed }) => [styles.setButton, pressed && styles.pressed]}
-        onPress={handleSet}
-      >
-        <Text style={styles.setButtonText}>セット</Text>
-      </Pressable>
+      <Animated.View style={contentStyle}>
+        <DateTimePicker
+          // ネイティブのピッカーは幅の既定値を持たず固有サイズに任せる作りなので、
+          // 幅を決めて収める
+          style={styles.picker}
+          value={pickerValue}
+          mode="time"
+          display="spinner"
+          themeVariant="dark"
+          textColor={colors.starlight}
+          accentColor={colors.honey}
+          onChange={(_, date) => {
+            if (date) setPickerValue(date);
+          }}
+        />
+        {/* 既定は1回だけ。毎日にしたいときだけ触ればいいので、2択ではなくチェック1つにする */}
+        <Pressable
+          style={({ pressed }) => [styles.repeatRow, pressed && styles.pressed]}
+          onPress={() => setRepeatDaily((v) => !v)}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: repeatDaily }}
+        >
+          <View style={[styles.check, repeatDaily && styles.checkOn]}>
+            {repeatDaily && <Text style={styles.checkMark}>✓</Text>}
+          </View>
+          <Text style={[styles.repeatText, repeatDaily && styles.repeatTextOn]}>毎日</Text>
+        </Pressable>
+        {!notifyGranted && <NotifyWarning onPress={() => void enableNotification()} />}
+        <Pressable
+          style={({ pressed }) => [styles.setButton, pressed && styles.pressed]}
+          onPress={handleSet}
+        >
+          <Text style={styles.setButtonText}>セット</Text>
+        </Pressable>
+      </Animated.View>
       {curtainOn && (
         <Animated.View style={[styles.curtain, { opacity: curtain }]} pointerEvents="none" />
       )}
@@ -489,6 +569,13 @@ const styles = StyleSheet.create({
     padding: 24,
     // 背景装飾を画面外にはみ出させずに切り取る
     overflow: 'hidden',
+  },
+  // 夜空の上に載る中身。切り替えのときはここだけをフェードさせる
+  content: {
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 28,
   },
   // 起きたあとの画面を閉じた直後に重ねて、だんだん薄れていく夜空色の幕
   curtain: {
