@@ -16,6 +16,7 @@ import * as Notifications from 'expo-notifications';
 import {
   Alarm,
   AlarmPhase,
+  cancelScheduled,
   clearAlarm,
   computeNextFire,
   formatTime,
@@ -44,12 +45,15 @@ import { colors, radius } from './src/theme';
 
 // アプリが前面にいるときはアプリ自身が音を鳴らすので、通知の音とバナーは出さない
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: false,
-    shouldShowList: true,
-    shouldPlaySound: false,
-    shouldSetBadge: false,
-  }),
+  handleNotification: async (n) => {
+    if (__DEV__) console.log(`[alarm] 前面で通知を受信: ${n.date}`);
+    return {
+      shouldShowBanner: false,
+      shouldShowList: true,
+      shouldPlaySound: false,
+      shouldSetBadge: false,
+    };
+  },
 });
 
 function defaultPickerValue(): Date {
@@ -201,7 +205,7 @@ export default function App() {
     setPhase('ringing');
     void startAlarmSound();
     // アプリで鳴らせたので、残りの通知は取り消して音が二重になるのを避ける
-    void Notifications.cancelAllScheduledNotificationsAsync();
+    void cancelScheduled('app-ring');
   }, []);
 
   const refreshPermission = useCallback(async () => {
@@ -268,7 +272,7 @@ export default function App() {
         setPhase('armed');
       } else {
         await clearAlarm();
-        await Notifications.cancelAllScheduledNotificationsAsync();
+        await cancelScheduled('expired');
         setAlarm(null);
         setPhase('idle');
       }
@@ -360,7 +364,7 @@ export default function App() {
   };
 
   const handleDisarm = async () => {
-    await Notifications.cancelAllScheduledNotificationsAsync();
+    await cancelScheduled('disarm');
     await clearAlarm();
     setAlarm(null);
     setPhase('idle');

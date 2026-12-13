@@ -84,11 +84,27 @@ async function ensureAndroidChannel(): Promise<void> {
 }
 
 /**
+ * 予約済みの通知をすべて取り消す。一括取り消しに加えて1件ずつも取り消し、
+ * 取り残しがあれば開発中だけログに出す（アプリを開いたあとも通知音が鳴る件の切り分け用）。
+ */
+export async function cancelScheduled(reason: string): Promise<void> {
+  const before = await Notifications.getAllScheduledNotificationsAsync();
+  await Notifications.cancelAllScheduledNotificationsAsync();
+  await Promise.all(
+    before.map((n) => Notifications.cancelScheduledNotificationAsync(n.identifier))
+  );
+  if (__DEV__) {
+    const after = await Notifications.getAllScheduledNotificationsAsync();
+    console.log(`[alarm] cancel(${reason}): ${before.length}件 → 残り${after.length}件`);
+  }
+}
+
+/**
  * 既存予約をすべて消してから、fire時刻を起点に2秒間隔のバーストを予約する。
  * 通知が許可されていない場合は何も予約しない（アラーム自体はアプリ内で成立する）。
  */
 export async function scheduleBurst(fire: Date, hour: number, minute: number): Promise<void> {
-  await Notifications.cancelAllScheduledNotificationsAsync();
+  await cancelScheduled('reschedule');
   const { granted } = await Notifications.getPermissionsAsync();
   if (!granted) return;
   await ensureAndroidChannel();
@@ -111,7 +127,7 @@ export async function scheduleBurst(fire: Date, hour: number, minute: number): P
 
 /** 鳴動中の停止：残りの予約を消し、通知センターからも消す */
 export async function stopRinging(): Promise<void> {
-  await Notifications.cancelAllScheduledNotificationsAsync();
+  await cancelScheduled('stop');
   await Notifications.dismissAllNotificationsAsync();
 }
 
